@@ -3,6 +3,7 @@ import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
   RefreshControl, Image, Linking, StatusBar, ActivityIndicator,
 } from 'react-native';
+import { Video, ResizeMode } from 'expo-av';
 import {
   collection, query, where, orderBy, limit, getDocs, doc, getDoc,
 } from 'firebase/firestore';
@@ -151,6 +152,14 @@ export default function HomeScreen({ navigation }) {
                   <Text style={styles.winnerTrophy}>🏆</Text>
                   <Text style={styles.winnerName}>{winner.darasgahName}</Text>
                   <Text style={styles.winnerTask}>Task: {winner.taskTitle}</Text>
+                  {winner.winnerVideoUrl && (
+                    <Video
+                      source={{ uri: winner.winnerVideoUrl }}
+                      style={styles.winnerVideo}
+                      useNativeControls
+                      resizeMode={ResizeMode.CONTAIN}
+                    />
+                  )}
                   {winner.announcement && (
                     <Text style={styles.winnerAnnounce}>{winner.announcement}</Text>
                   )}
@@ -247,6 +256,11 @@ const styles = StyleSheet.create({
   winnerTrophy:    { fontSize: 52, marginBottom: 8 },
   winnerName:      { fontSize: 24, fontWeight: 'bold', color: COLORS.accent, textAlign: 'center' },
   winnerTask:      { fontSize: 13, color: '#A5D6A7', marginTop: 4, textAlign: 'center' },
+  winnerVideo: {
+    width: '100%', height: 220,
+    backgroundColor: '#000', borderRadius: RADIUS.md,
+    marginTop: 12,
+  },
   winnerAnnounce:  { fontSize: 14, color: COLORS.white, marginTop: 10, textAlign: 'center', lineHeight: 20 },
   winnerDate:      { fontSize: 11, color: '#81C784', marginTop: 8 },
 

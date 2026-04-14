@@ -16,6 +16,7 @@ import { COLORS, RADIUS, SHADOW } from '../config/theme';
 
 export default function DarasgahDashboard({ navigation }) {
   const { user, userProfile, logout } = useAuth();
+  const MAX_VIDEO_SIZE_BYTES = 150 * 1024 * 1024;
 
   const [activeTask,    setActiveTask]    = useState(null);
   const [submission,    setSubmission]    = useState(null);
@@ -84,6 +85,37 @@ export default function DarasgahDashboard({ navigation }) {
   };
 
   // ── Media Picker ──────────────────────────────────────────────────────────
+  const sanitizeVideoAssets = (assets = []) => {
+    const valid = [];
+    let rejectedCount = 0;
+
+    for (const asset of assets) {
+      const isVideo = asset?.type === 'video';
+      const size = asset?.fileSize;
+
+      if (!isVideo) {
+        rejectedCount += 1;
+        continue;
+      }
+
+      if (typeof size === 'number' && size > MAX_VIDEO_SIZE_BYTES) {
+        rejectedCount += 1;
+        continue;
+      }
+
+      valid.push(asset);
+    }
+
+    if (rejectedCount > 0) {
+      Alert.alert(
+        'Some files were skipped',
+        'Only videos up to 150MB are allowed.'
+      );
+    }
+
+    return valid;
+  };
+
   const pickMedia = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
@@ -91,13 +123,16 @@ export default function DarasgahDashboard({ navigation }) {
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
       allowsMultipleSelection: true,
-      quality: 0.8,
+      quality: 1,
       videoMaxDuration: 120,
     });
     if (!result.canceled) {
-      setSelectedMedia(prev => [...prev, ...result.assets]);
+      const validAssets = sanitizeVideoAssets(result.assets);
+      if (validAssets.length > 0) {
+        setSelectedMedia(prev => [...prev, ...validAssets]);
+      }
     }
   };
 
@@ -108,11 +143,15 @@ export default function DarasgahDashboard({ navigation }) {
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
-      quality: 0.8,
+      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      quality: 1,
+      videoMaxDuration: 120,
     });
     if (!result.canceled) {
-      setSelectedMedia(prev => [...prev, ...result.assets]);
+      const validAssets = sanitizeVideoAssets(result.assets);
+      if (validAssets.length > 0) {
+        setSelectedMedia(prev => [...prev, ...validAssets]);
+      }
     }
   };
 
@@ -132,7 +171,15 @@ export default function DarasgahDashboard({ navigation }) {
       return;
     }
     if (selectedMedia.length === 0) {
-      Alert.alert('No Media Selected', 'Please select at least one photo or video.');
+      Alert.alert('No Video Selected', 'Please select at least one video.');
+      return;
+    }
+
+    const invalidFile = selectedMedia.find(
+      (asset) => asset?.type !== 'video' || (typeof asset?.fileSize === 'number' && asset.fileSize > MAX_VIDEO_SIZE_BYTES)
+    );
+    if (invalidFile) {
+      Alert.alert('Invalid File', 'Only videos up to 150MB are allowed.');
       return;
     }
 
@@ -284,7 +331,7 @@ export default function DarasgahDashboard({ navigation }) {
               >
                 <Text style={styles.submitCtaIcon}>📤</Text>
                 <Text style={styles.submitCtaText}>Upload Your Work</Text>
-                <Text style={styles.submitCtaSub}>Tap to add photos & videos</Text>
+                <Text style={styles.submitCtaSub}>Tap to add videos only (max 150MB each)</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -332,14 +379,14 @@ export default function DarasgahDashboard({ navigation }) {
               onChangeText={setDescription}
             />
 
-            <Text style={styles.modalLabel}>Media Files * (Photos & Videos)</Text>
+            <Text style={styles.modalLabel}>Video Files * (Videos only, max 150MB each)</Text>
 
             <View style={styles.mediaPickerRow}>
               <TouchableOpacity style={styles.pickBtn} onPress={pickMedia}>
-                <Text style={styles.pickBtnText}>🖼️ Gallery</Text>
+                <Text style={styles.pickBtnText}>🎬 Gallery</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.pickBtn} onPress={pickFromCamera}>
-                <Text style={styles.pickBtnText}>📷 Camera</Text>
+                <Text style={styles.pickBtnText}>📹 Camera</Text>
               </TouchableOpacity>
             </View>
 
@@ -347,14 +394,10 @@ export default function DarasgahDashboard({ navigation }) {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                 {selectedMedia.map((asset, idx) => (
                   <View key={idx} style={styles.thumbContainer}>
-                    {asset.type === 'image' || !asset.type ? (
-                      <Image source={{ uri: asset.uri }} style={styles.thumb} />
-                    ) : (
-                      <View style={[styles.thumb, styles.videoThumb]}>
-                        <Text style={styles.videoIcon}>🎬</Text>
-                        <Text style={styles.videoLabel}>Video</Text>
-                      </View>
-                    )}
+                    <View style={[styles.thumb, styles.videoThumb]}>
+                      <Text style={styles.videoIcon}>🎬</Text>
+                      <Text style={styles.videoLabel}>Video</Text>
+                    </View>
                     <TouchableOpacity style={styles.removeBtn} onPress={() => removeMedia(idx)}>
                       <Text style={styles.removeBtnText}>✕</Text>
                     </TouchableOpacity>

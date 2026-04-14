@@ -93,6 +93,11 @@ export default function DeclareWinnerScreen({ navigation }) {
                 await deleteDoc(doc(db, 'winners', winnerDoc.id));
               }
 
+              const winnerMediaTypes = selectedSub.mediaTypes || [];
+              const winnerMediaUrls = selectedSub.mediaUrls || [];
+              const winnerVideoIndex = winnerMediaTypes.findIndex((type) => type === 'video');
+              const winnerVideoUrl = winnerVideoIndex >= 0 ? winnerMediaUrls[winnerVideoIndex] : null;
+
               await addDoc(collection(db, 'winners'), {
                 darasgahId:   selectedSub.darasgahId,
                 darasgahName: selectedSub.darasgahName,
@@ -100,6 +105,8 @@ export default function DeclareWinnerScreen({ navigation }) {
                 taskId:       activeTask.id,
                 taskTitle:    activeTask.title,
                 submissionId: selectedSub.id,
+                winnerVideoUrl,
+                winnerVideoType: winnerVideoUrl ? 'video' : null,
                 announcement: announcement.trim() || `Congratulations to ${selectedSub.darasgahName} for winning this challenge!`,
                 declaredAt:   new Date().toISOString(),
               });
