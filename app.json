@@ -3,6 +3,12 @@
     "name": "Darasgah Challenge",
     "slug": "darasgah-challenge",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,6 +18,7 @@
       "backgroundColor": "#1B5E20"
     },
     "ios": {
+      "bundleIdentifier": "com.zainabi.skillup",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Allow camera access to capture photos and videos for your submission.",
@@ -20,6 +27,7 @@
       }
     },
     "android": {
+      "package": "com.zainabi.skillup",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1B5E20"
@@ -44,7 +52,11 @@
           "cameraPermission": "Allow Darasgah Challenge to use your camera."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "af664172-7e77-4423-99e5-ceceb98a8bb3"
+      }
+    }
   }
 }
-
