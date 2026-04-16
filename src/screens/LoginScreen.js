@@ -58,7 +58,7 @@ export default function LoginScreen({ navigation }) {
           <Text style={styles.inputLabel}>Username</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. maktab01 or admin"
+            placeholder="Enter your username"
             placeholderTextColor={COLORS.gray}
             value={username}
             onChangeText={setUsername}
@@ -99,16 +99,7 @@ export default function LoginScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
-        {/* Credentials hint box */}
-        <View style={styles.hintBox}>
-          <Text style={styles.hintTitle}>📌 Default Credentials</Text>
-          <Text style={styles.hintText}>Maktab 1 → username: <Text style={styles.hintBold}>maktab01</Text></Text>
-          <Text style={styles.hintText}>Maktab 50 → username: <Text style={styles.hintBold}>maktab50</Text></Text>
-          <Text style={styles.hintText}>Default password: <Text style={styles.hintBold}>Maktab@123</Text></Text>
-          <Text style={[styles.hintText, { marginTop: 4, color: COLORS.danger }]}>
-            ⚠️ Change passwords after first login
-          </Text>
-        </View>
+
 
       </ScrollView>
     </KeyboardAvoidingView>

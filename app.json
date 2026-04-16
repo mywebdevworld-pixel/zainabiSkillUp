@@ -15,7 +15,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1B5E20"
+      "backgroundColor": "#3B1A6B"
     },
     "ios": {
       "bundleIdentifier": "com.zainabi.skillup",
@@ -30,7 +30,7 @@
       "package": "com.zainabi.skillup",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#1B5E20"
+        "backgroundColor": "#3B1A6B"
       },
       "permissions": [
         "android.permission.CAMERA",
