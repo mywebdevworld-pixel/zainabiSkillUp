@@ -23,7 +23,20 @@ export default function SubmissionsScreen({ navigation }) {
           getDocs(query(collection(db, 'submissions'), orderBy('submittedAt', 'desc'))),
           getDocs(query(collection(db, 'tasks'), orderBy('createdAt', 'desc'))),
         ]);
-        setSubmissions(subSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        const all = subSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+        // Keep only the latest submission per maktab per task (final submission)
+        const seen = new Map();
+        const deduped = [];
+        for (const sub of all) {           // already sorted desc by submittedAt
+          const key = `${sub.darasgahId}_${sub.taskId}`;
+          if (!seen.has(key)) {
+            seen.set(key, true);
+            deduped.push({ ...sub, isFinal: true });
+          }
+        }
+
+        setSubmissions(deduped);
         setTasks(taskSnap.docs.map(d => ({ id: d.id, ...d.data() })));
       } catch (err) {
         console.log('Submissions fetch error:', err);
@@ -83,7 +96,10 @@ export default function SubmissionsScreen({ navigation }) {
                   <Text style={styles.avatarText}>{sub.darasgahName?.slice(-2)}</Text>
                 </View>
                 <View style={styles.subInfo}>
-                  <Text style={styles.subName}>{sub.darasgahName}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                    <Text style={styles.subName}>{sub.darasgahName}</Text>
+                    <View style={styles.finalBadge}><Text style={styles.finalBadgeText}>Final</Text></View>
+                  </View>
                   <Text style={styles.subTask} numberOfLines={1}>{sub.taskTitle}</Text>
                   <Text style={styles.subDate}>{formatDate(sub.submittedAt)}</Text>
                 </View>
@@ -182,6 +198,8 @@ const styles = StyleSheet.create({
   avatarText:  { color: COLORS.accent, fontWeight: 'bold', fontSize: 14 },
   subInfo:     { flex: 1 },
   subName:     { fontSize: 15, fontWeight: 'bold', color: COLORS.text },
+  finalBadge:  { backgroundColor: COLORS.primary, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 1 },
+  finalBadgeText: { color: COLORS.white, fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   subTask:     { fontSize: 12, color: COLORS.subText, marginTop: 2 },
   subDate:     { fontSize: 10, color: COLORS.gray, marginTop: 2 },
   subRight:    { alignItems: 'flex-end' },

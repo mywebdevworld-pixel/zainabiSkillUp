@@ -71,11 +71,23 @@ async function seed() {
   );
 
   // 50 Maktab accounts
-  for (let i = 1; i <= 50; i++) {
-    const num      = String(i).padStart(2, '0');
-    const username = `maktab${num}`;
+  const MAKTAB_NAMES = [
+    'Malpora', 'Sonpah', 'Budibug', 'Astanpora', 'Chak Tengoo',
+    'Hagerpora', 'Babapora', 'Tantraypora', 'Mustafa Nagar', 'Sofipora',
+    'Maharajpora', 'Noripora A', 'Kulipora', 'Ahmadpora', 'Joharpora',
+    'Agar Dangarpura', 'Noulari Malik Mohalla', 'Tulipora', 'Qumru', 'Hardu Panzu',
+    'Gund Khwaja Qasim', 'Krali Dangarpura', 'Aarampora', 'Aechihama', 'Watamagam',
+    'Malmuh', 'Iskandarpora', 'Tunjiharen', 'Wanihama', 'Yagipora',
+    'Mir Mohalla Hagarpora', 'Noripora Jadeed', 'Malla Buchan', 'Khanpora',
+    'Noripora Jafri Mohalla', 'Lahori Chak Bund Nara', 'Malik Mohalla Dangarpura',
+    'Shippora', 'Aechihama Dangarpura', 'Kanterbug', 'Nussu',
+    'Mohalla Saadat Ahmadpora', 'Kuchaypora', 'Ghome Ali Garh', 'Kanchatipora',
+    'Haft Chinar', 'Panches', 'Mir Mohalla Gund', 'Amargarh Shalla Boni', 'Alamdarpora',
+  ];
+
+  for (const name of MAKTAB_NAMES) {
+    const username = name.trim().toLowerCase().replace(/\s+/g, '-');
     const email    = `${username}@maktab.app`;
-    const name     = `Maktab ${i}`;
     await createUser(email, DEFAULT_DARASGAH_PASSWORD, name, 'maktab', username, name);
   }
 

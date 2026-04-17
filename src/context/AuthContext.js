@@ -28,13 +28,30 @@ export const DEFAULT_DARASGAH_PASSWORD = 'Maktab@123';
 // ─────────────────────────────────────────────────────────────────────────────
 //  50 Pre-defined Maktab accounts
 // ─────────────────────────────────────────────────────────────────────────────
-export const DARASGAH_LIST = Array.from({ length: 50 }, (_, i) => ({
-  id: `maktab${String(i + 1).padStart(2, '0')}`,
-  username: `maktab${String(i + 1).padStart(2, '0')}`,
-  email: `maktab${String(i + 1).padStart(2, '0')}@maktab.app`,
-  name: `Maktab ${i + 1}`,
-  password: DEFAULT_DARASGAH_PASSWORD,
-}));
+const MAKTAB_NAMES = [
+  'Malpora', 'Sonpah', 'Budibug', 'Astanpora', 'Chak Tengoo',
+  'Hagerpora', 'Babapora', 'Tantraypora', 'Mustafa Nagar', 'Sofipora',
+  'Maharajpora', 'Noripora A', 'Kulipora', 'Ahmadpora', 'Joharpora',
+  'Agar Dangarpura', 'Noulari Malik Mohalla', 'Tulipora', 'Qumru', 'Hardu Panzu',
+  'Gund Khwaja Qasim', 'Krali Dangarpura', 'Aarampora', 'Aechihama', 'Watamagam',
+  'Malmuh', 'Iskandarpora', 'Tunjiharen', 'Wanihama', 'Yagipora',
+  'Mir Mohalla Hagarpora', 'Noripora Jadeed', 'Malla Buchan', 'Khanpora',
+  'Noripora Jafri Mohalla', 'Lahori Chak Bund Nara', 'Malik Mohalla Dangarpura',
+  'Shippora', 'Aechihama Dangarpura', 'Kanterbug', 'Nussu',
+  'Mohalla Saadat Ahmadpora', 'Kuchaypora', 'Ghome Ali Garh', 'Kanchatipora',
+  'Haft Chinar', 'Panches', 'Mir Mohalla Gund', 'Amargarh Shalla Boni', 'Alamdarpora',
+];
+
+export const DARASGAH_LIST = MAKTAB_NAMES.map((name) => {
+  const username = name.trim().toLowerCase().replace(/\s+/g, '-');
+  return {
+    id:       username,
+    username,
+    email:    `${username}@maktab.app`,
+    name,
+    password: DEFAULT_DARASGAH_PASSWORD,
+  };
+});
 
 const AuthContext = createContext({});
 

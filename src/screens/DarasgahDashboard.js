@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import {
   collection, query, where, orderBy, getDocs, addDoc,
-  doc, getDoc, updateDoc, serverTimestamp, limit,
+  doc, getDoc, serverTimestamp, limit,
 } from 'firebase/firestore';
 import * as ImagePicker from 'expo-image-picker';
 import { db } from '../config/firebase';
@@ -19,7 +19,8 @@ export default function DarasgahDashboard({ navigation }) {
   const MAX_VIDEO_SIZE_BYTES = 150 * 1024 * 1024;
 
   const [activeTask,    setActiveTask]    = useState(null);
-  const [submission,    setSubmission]    = useState(null);
+  const [submission,    setSubmission]    = useState(null);   // latest submission for active task
+  const [taskSubmissions, setTaskSubmissions] = useState([]);  // all submissions for active task
   const [pastSubmits,   setPastSubmits]   = useState([]);
   const [loading,       setLoading]       = useState(true);
   const [refreshing,    setRefreshing]    = useState(false);
@@ -48,15 +49,19 @@ export default function DarasgahDashboard({ navigation }) {
       setActiveTask(task);
 
       if (task) {
-        // Check if this darasgah already submitted
+        // Fetch ALL submissions for this task by this darasgah (max 2 allowed)
         const subQ = query(
           collection(db, 'submissions'),
           where('darasgahId', '==', user.uid),
           where('taskId', '==', task.id)
         );
         const subSnap = await getDocs(subQ);
-        setSubmission(subSnap.empty ? null : { id: subSnap.docs[0].id, ...subSnap.docs[0].data() });
+        const subs = subSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        subs.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+        setTaskSubmissions(subs);
+        setSubmission(subs.length > 0 ? subs[0] : null);
       } else {
+        setTaskSubmissions([]);
         setSubmission(null);
       }
 
@@ -185,6 +190,13 @@ export default function DarasgahDashboard({ navigation }) {
 
     setUploading(true);
     try {
+      // Enforce 2-submission limit
+      if (taskSubmissions.length >= 2) {
+        Alert.alert('Limit Reached', 'You have already used both submissions for this task.');
+        setUploading(false);
+        return;
+      }
+
       const mediaResults = [];
       for (const asset of selectedMedia) {
         const result = await uploadFile(asset);
@@ -192,26 +204,26 @@ export default function DarasgahDashboard({ navigation }) {
       }
 
       const submitData = {
-        darasgahId:   user.uid,
-        darasgahName: userProfile.name,
-        username:     userProfile.username,
-        taskId:       activeTask.id,
-        taskTitle:    activeTask.title,
-        description:  description.trim(),
-        mediaUrls:    mediaResults.map(r => r.url),
-        mediaTypes:   mediaResults.map(r => r.type),
-        submittedAt:  new Date().toISOString(),
-        status:       'submitted',
+        darasgahId:      user.uid,
+        darasgahName:    userProfile.name,
+        username:        userProfile.username,
+        taskId:          activeTask.id,
+        taskTitle:       activeTask.title,
+        description:     description.trim(),
+        mediaUrls:       mediaResults.map(r => r.url),
+        mediaTypes:      mediaResults.map(r => r.type),
+        submittedAt:     new Date().toISOString(),
+        status:          'submitted',
+        submissionNumber: taskSubmissions.length + 1,
       };
 
-      if (submission) {
-        // Update existing submission
-        await updateDoc(doc(db, 'submissions', submission.id), submitData);
-        Alert.alert('Updated! ✅', 'Your submission has been updated.');
-      } else {
-        await addDoc(collection(db, 'submissions'), submitData);
-        Alert.alert('Submitted! ✅', 'Your work has been submitted successfully.');
-      }
+      await addDoc(collection(db, 'submissions'), submitData);
+      Alert.alert(
+        'Submitted! ✅',
+        taskSubmissions.length === 0
+          ? 'Your work has been submitted. You have 1 submission remaining.'
+          : 'Your second submission is in. No more submissions allowed for this task.'
+      );
 
       setModalVisible(false);
       setDescription('');
@@ -282,57 +294,76 @@ export default function DarasgahDashboard({ navigation }) {
         {/* Submission Status */}
         {activeTask && (
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>
-              {submission ? '✅ YOUR SUBMISSION' : '📤 SUBMIT YOUR WORK'}
-            </Text>
-            {submission ? (
-              <View style={styles.submittedCard}>
-                <Text style={styles.submittedBadge}>✅ SUBMITTED</Text>
-                <Text style={styles.submittedDesc}>{submission.description}</Text>
-                <Text style={styles.submittedDate}>Submitted: {formatDate(submission.submittedAt)}</Text>
-                <Text style={styles.mediaCount}>
-                  📎 {submission.mediaUrls?.length || 0} file(s) attached
-                </Text>
+            <Text style={styles.sectionLabel}>📤 SUBMISSIONS</Text>
 
-                {/* Media thumbnails */}
-                {submission.mediaUrls && submission.mediaUrls.length > 0 && (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                    {submission.mediaUrls.map((url, idx) => (
-                      <View key={idx} style={styles.thumbContainer}>
-                        {submission.mediaTypes[idx] === 'image' ? (
-                          <Image source={{ uri: url }} style={styles.thumb} />
-                        ) : (
+            {/* Attempt tracker */}
+            <View style={styles.attemptTracker}>
+              {[1, 2].map((n) => {
+                const sub = taskSubmissions[n - 1];
+                return (
+                  <View key={n} style={[styles.attemptSlot, sub && styles.attemptSlotDone]}>
+                    <Text style={[styles.attemptNum, sub && styles.attemptNumDone]}>
+                      {sub ? '✓' : n}
+                    </Text>
+                    <Text style={[styles.attemptLabel, sub && styles.attemptLabelDone]}>
+                      {sub ? `Submitted\n${formatDate(sub.submittedAt)}` : `Attempt ${n}\nNot submitted`}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            {/* Submitted cards */}
+            {taskSubmissions.map((sub, idx) => (
+              <View key={sub.id} style={styles.submittedCard}>
+                <View style={styles.submittedCardHeader}>
+                  <View style={styles.submittedBadgeBox}>
+                    <Text style={styles.submittedBadgeText}>Attempt {sub.submissionNumber || idx + 1}</Text>
+                  </View>
+                  <Text style={styles.submittedDate}>{formatDate(sub.submittedAt)}</Text>
+                </View>
+                <Text style={styles.submittedDesc}>{sub.description}</Text>
+                {sub.mediaUrls && sub.mediaUrls.length > 0 && (
+                  <>
+                    <Text style={styles.mediaCount}>📎 {sub.mediaUrls.length} file(s) attached</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      {sub.mediaUrls.map((url, i) => (
+                        <View key={i} style={styles.thumbContainer}>
                           <View style={[styles.thumb, styles.videoThumb]}>
                             <Text style={styles.videoIcon}>▶️</Text>
-                            <Text style={styles.videoLabel}>Video</Text>
+                            <Text style={styles.videoLabel}>Video {i + 1}</Text>
                           </View>
-                        )}
-                      </View>
-                    ))}
-                  </ScrollView>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  </>
                 )}
-
-                <TouchableOpacity
-                  style={styles.updateBtn}
-                  onPress={() => {
-                    setDescription(submission.description || '');
-                    setSelectedMedia([]);
-                    setModalVisible(true);
-                  }}
-                >
-                  <Text style={styles.updateBtnText}>✏️ Update Submission</Text>
-                </TouchableOpacity>
               </View>
-            ) : (
+            ))}
+
+            {/* Upload button or locked state */}
+            {taskSubmissions.length < 2 ? (
               <TouchableOpacity
-                style={styles.submitCta}
-                onPress={() => setModalVisible(true)}
+                style={styles.uploadBtn}
+                onPress={() => { setDescription(''); setSelectedMedia([]); setModalVisible(true); }}
                 activeOpacity={0.85}
               >
-                <Text style={styles.submitCtaIcon}>📤</Text>
-                <Text style={styles.submitCtaText}>Upload Your Work</Text>
-                <Text style={styles.submitCtaSub}>Tap to add videos only (max 150MB each)</Text>
+                <Text style={styles.uploadBtnIcon}>📤</Text>
+                <View>
+                  <Text style={styles.uploadBtnTitle}>Upload Work</Text>
+                  <Text style={styles.uploadBtnSub}>
+                    {taskSubmissions.length === 0
+                      ? '2 submissions allowed for this task'
+                      : '1 submission remaining — use it wisely'}
+                  </Text>
+                </View>
               </TouchableOpacity>
+            ) : (
+              <View style={styles.limitCard}>
+                <Text style={styles.limitIcon}>🔒</Text>
+                <Text style={styles.limitText}>All submissions used</Text>
+                <Text style={styles.limitSub}>You have submitted work for this task twice. The admin will review your submissions.</Text>
+              </View>
             )}
           </View>
         )}
@@ -458,13 +489,47 @@ const styles = StyleSheet.create({
   emptyText:   { fontSize: 14, color: COLORS.gray },
 
   submittedCard: {
-    backgroundColor: COLORS.card, borderRadius: RADIUS.lg, padding: 16, ...SHADOW,
-    borderLeftWidth: 4, borderLeftColor: COLORS.success,
+    backgroundColor: COLORS.card, borderRadius: RADIUS.lg,
+    padding: 16, marginBottom: 10, ...SHADOW,
+    borderLeftWidth: 4, borderLeftColor: COLORS.primary,
   },
-  submittedBadge:  { fontSize: 12, fontWeight: 'bold', color: COLORS.success, marginBottom: 8 },
-  submittedDesc:   { fontSize: 14, color: COLORS.text, lineHeight: 20, marginBottom: 8 },
+  submittedCardHeader: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    alignItems: 'center', marginBottom: 10,
+  },
+  submittedBadgeBox: {
+    backgroundColor: COLORS.primary, borderRadius: 6,
+    paddingHorizontal: 10, paddingVertical: 3,
+  },
+  submittedBadgeText: { color: COLORS.white, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
+  submittedDesc:   { fontSize: 14, color: COLORS.text, lineHeight: 20, marginBottom: 6 },
   submittedDate:   { fontSize: 11, color: COLORS.gray },
-  mediaCount:      { fontSize: 12, color: COLORS.primary, marginTop: 4 },
+  mediaCount:      { fontSize: 12, color: COLORS.subText, marginTop: 4 },
+
+  attemptTracker:  { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  attemptSlot: {
+    flex: 1, flexDirection: 'row', alignItems: 'center',
+    backgroundColor: COLORS.card, borderRadius: RADIUS.md,
+    padding: 12, borderWidth: 1.5, borderColor: COLORS.lightGray, gap: 10,
+  },
+  attemptSlotDone: { borderColor: COLORS.primary, backgroundColor: COLORS.lightGreen },
+  attemptNum: {
+    width: 28, height: 28, borderRadius: 14, textAlign: 'center',
+    lineHeight: 28, fontWeight: 'bold', fontSize: 13,
+    backgroundColor: COLORS.lightGray, color: COLORS.gray,
+  },
+  attemptNumDone:  { backgroundColor: COLORS.primary, color: COLORS.white },
+  attemptLabel:    { fontSize: 11, color: COLORS.gray, flex: 1, lineHeight: 16 },
+  attemptLabelDone:{ color: COLORS.primary, fontWeight: '600' },
+
+  uploadBtn: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: COLORS.primary, borderRadius: RADIUS.lg,
+    padding: 18, gap: 14, ...SHADOW,
+  },
+  uploadBtnIcon:   { fontSize: 32 },
+  uploadBtnTitle:  { fontSize: 16, fontWeight: 'bold', color: COLORS.accent },
+  uploadBtnSub:    { fontSize: 11, color: '#A5D6A7', marginTop: 2 },
 
   thumbContainer: { position: 'relative', marginRight: 8 },
   thumb:          { width: 80, height: 80, borderRadius: 8, backgroundColor: COLORS.lightGray },
@@ -478,19 +543,20 @@ const styles = StyleSheet.create({
   },
   removeBtnText:   { color: COLORS.white, fontSize: 10, fontWeight: 'bold' },
 
-  updateBtn: {
-    marginTop: 12, backgroundColor: COLORS.lightGreen,
-    borderRadius: RADIUS.md, padding: 10, alignItems: 'center',
+  countBadge: {
+    backgroundColor: COLORS.primary, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 3,
   },
-  updateBtnText:   { fontSize: 13, fontWeight: '700', color: COLORS.primary },
+  countBadgeText:  { color: COLORS.white, fontSize: 11, fontWeight: '700' },
 
-  submitCta: {
-    backgroundColor: COLORS.primary, borderRadius: RADIUS.lg,
-    padding: 28, alignItems: 'center', ...SHADOW,
+  limitCard: {
+    backgroundColor: '#FFF8F8', borderRadius: RADIUS.lg,
+    padding: 24, alignItems: 'center',
+    borderWidth: 1.5, borderColor: '#FFCDD2', marginTop: 4,
   },
-  submitCtaIcon:   { fontSize: 40, marginBottom: 8 },
-  submitCtaText:   { fontSize: 18, fontWeight: 'bold', color: COLORS.accent },
-  submitCtaSub:    { fontSize: 12, color: '#A5D6A7', marginTop: 4 },
+  limitIcon:       { fontSize: 32, marginBottom: 8 },
+  limitText:       { fontSize: 15, fontWeight: 'bold', color: '#C62828' },
+  limitSub:        { fontSize: 12, color: '#B71C1C', marginTop: 6, textAlign: 'center', lineHeight: 18 },
 
   pastCard: {
     backgroundColor: COLORS.card, borderRadius: RADIUS.md,

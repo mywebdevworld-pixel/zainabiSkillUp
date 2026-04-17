@@ -51,11 +51,20 @@ export default function DeclareWinnerScreen({ navigation }) {
             where('taskId', '==', task.id)
           );
           const subsSnap = await getDocs(subsQ);
-          const submissionList = subsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-          submissionList.sort(
-            (a, b) => new Date(a.submittedAt || 0).getTime() - new Date(b.submittedAt || 0).getTime()
-          );
-          setSubmissions(submissionList);
+          const all = subsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+          // Sort descending so first occurrence per maktab = latest (final)
+          all.sort((a, b) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime());
+          const seen = new Map();
+          const finalSubs = [];
+          for (const sub of all) {
+            if (!seen.has(sub.darasgahId)) {
+              seen.set(sub.darasgahId, true);
+              finalSubs.push(sub);
+            }
+          }
+          // Sort by maktab name for display
+          finalSubs.sort((a, b) => (a.darasgahName || '').localeCompare(b.darasgahName || ''));
+          setSubmissions(finalSubs);
         } else {
           setCurrentWinner(null);
           setSubmissions([]);
