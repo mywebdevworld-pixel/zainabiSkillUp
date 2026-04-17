@@ -4,11 +4,13 @@ import {
   ActivityIndicator, Alert, Image, RefreshControl,
   Modal, TextInput, Platform,
 } from 'react-native';
+import { Video, ResizeMode } from 'expo-av';
 import {
   collection, query, where, orderBy, getDocs, addDoc,
   doc, getDoc, serverTimestamp, limit,
 } from 'firebase/firestore';
 import * as ImagePicker from 'expo-image-picker';
+import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import { db } from '../config/firebase';
 import { uploadToCloudinary } from '../config/cloudinary';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +31,16 @@ export default function DarasgahDashboard({ navigation }) {
   const [modalVisible,  setModalVisible]  = useState(false);
   const [description,   setDescription]  = useState('');
   const [selectedMedia, setSelectedMedia] = useState([]);
+
+  // Video preview
+  const [previewUrl,    setPreviewUrl]    = useState(null);
+
+  // Change password
+  const [pwdModal,    setPwdModal]    = useState(false);
+  const [curPwd,      setCurPwd]      = useState('');
+  const [newPwd,      setNewPwd]      = useState('');
+  const [confirmPwd,  setConfirmPwd]  = useState('');
+  const [savingPwd,   setSavingPwd]   = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -87,6 +99,39 @@ export default function DarasgahDashboard({ navigation }) {
     setRefreshing(true);
     await fetchData();
     setRefreshing(false);
+  };
+
+  // ── Change Password ─────────────────────────────────────────────────────
+  const handleChangePassword = async () => {
+    if (!curPwd || !newPwd || !confirmPwd) {
+      Alert.alert('Missing Fields', 'Please fill in all fields.');
+      return;
+    }
+    if (newPwd.length < 6) {
+      Alert.alert('Too Short', 'New password must be at least 6 characters.');
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      Alert.alert('Mismatch', 'New passwords do not match.');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      const credential = EmailAuthProvider.credential(user.email, curPwd);
+      await reauthenticateWithCredential(user, credential);
+      await updatePassword(user, newPwd);
+      Alert.alert('Success ✅', 'Your password has been changed.');
+      setPwdModal(false);
+      setCurPwd(''); setNewPwd(''); setConfirmPwd('');
+    } catch (err) {
+      if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+        Alert.alert('Incorrect Password', 'The current password you entered is wrong.');
+      } else {
+        Alert.alert('Error', err.message);
+      }
+    } finally {
+      setSavingPwd(false);
+    }
   };
 
   // ── Media Picker ──────────────────────────────────────────────────────────
@@ -265,13 +310,76 @@ export default function DarasgahDashboard({ navigation }) {
             <Text style={styles.profileName}>{userProfile?.name}</Text>
             <Text style={styles.profileUsername}>@{userProfile?.username}</Text>
           </View>
-          <TouchableOpacity onPress={() => Alert.alert('Logout', 'Are you sure?', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Logout', style: 'destructive', onPress: logout },
-          ])}>
-            <Text style={styles.logoutBtn}>Logout 🚪</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <TouchableOpacity onPress={() => setPwdModal(true)}>
+              <Text style={styles.changePwdLink}>🔑 Password</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => Alert.alert('Logout', 'Are you sure?', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Logout', style: 'destructive', onPress: logout },
+            ])}>
+              <Text style={styles.logoutBtn}>Logout 🚪</Text>
+            </TouchableOpacity>
+          </View>
         </View>
+
+        {/* ── Change Password Modal ── */}
+        <Modal visible={pwdModal} transparent animationType="slide" onRequestClose={() => setPwdModal(false)}>
+          <View style={styles.pwdOverlay}>
+            <View style={styles.pwdSheet}>
+              <Text style={styles.pwdSheetTitle}>🔑 Change Password</Text>
+
+              <Text style={styles.pwdFieldLabel}>Current Password</Text>
+              <TextInput
+                style={styles.pwdInput}
+                placeholder="Enter your current password"
+                placeholderTextColor={COLORS.gray}
+                secureTextEntry
+                value={curPwd}
+                onChangeText={setCurPwd}
+              />
+
+              <Text style={styles.pwdFieldLabel}>New Password</Text>
+              <TextInput
+                style={styles.pwdInput}
+                placeholder="At least 6 characters"
+                placeholderTextColor={COLORS.gray}
+                secureTextEntry
+                value={newPwd}
+                onChangeText={setNewPwd}
+              />
+
+              <Text style={styles.pwdFieldLabel}>Confirm New Password</Text>
+              <TextInput
+                style={styles.pwdInput}
+                placeholder="Repeat new password"
+                placeholderTextColor={COLORS.gray}
+                secureTextEntry
+                value={confirmPwd}
+                onChangeText={setConfirmPwd}
+              />
+
+              <View style={styles.pwdBtnRow}>
+                <TouchableOpacity
+                  style={[styles.pwdBtn, styles.pwdBtnCancel]}
+                  onPress={() => { setPwdModal(false); setCurPwd(''); setNewPwd(''); setConfirmPwd(''); }}
+                >
+                  <Text style={styles.pwdBtnCancelText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.pwdBtn, styles.pwdBtnSave]}
+                  onPress={handleChangePassword}
+                  disabled={savingPwd}
+                >
+                  {savingPwd
+                    ? <ActivityIndicator size="small" color={COLORS.white} />
+                    : <Text style={styles.pwdBtnSaveText}>Save Password</Text>
+                  }
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
 
         {/* Active Task */}
         <View style={styles.section}>
@@ -325,15 +433,15 @@ export default function DarasgahDashboard({ navigation }) {
                 <Text style={styles.submittedDesc}>{sub.description}</Text>
                 {sub.mediaUrls && sub.mediaUrls.length > 0 && (
                   <>
-                    <Text style={styles.mediaCount}>📎 {sub.mediaUrls.length} file(s) attached</Text>
+                    <Text style={styles.mediaCount}>📎 {sub.mediaUrls.length} file(s) — tap to preview</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
                       {sub.mediaUrls.map((url, i) => (
-                        <View key={i} style={styles.thumbContainer}>
+                        <TouchableOpacity key={i} style={styles.thumbContainer} onPress={() => setPreviewUrl(url)} activeOpacity={0.8}>
                           <View style={[styles.thumb, styles.videoThumb]}>
                             <Text style={styles.videoIcon}>▶️</Text>
                             <Text style={styles.videoLabel}>Video {i + 1}</Text>
                           </View>
-                        </View>
+                        </TouchableOpacity>
                       ))}
                     </ScrollView>
                   </>
@@ -387,6 +495,29 @@ export default function DarasgahDashboard({ navigation }) {
           <Text style={styles.homeBtnText}>🏠 Back to Home</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* ── Video Preview Modal ── */}
+      <Modal visible={!!previewUrl} animationType="fade" transparent onRequestClose={() => setPreviewUrl(null)}>
+        <View style={styles.previewOverlay}>
+          <View style={styles.previewContainer}>
+            <View style={styles.previewHeader}>
+              <Text style={styles.previewTitle}>📹 Video Preview</Text>
+              <TouchableOpacity onPress={() => setPreviewUrl(null)} style={styles.previewCloseBtn}>
+                <Text style={styles.previewCloseText}>✕ Close</Text>
+              </TouchableOpacity>
+            </View>
+            {previewUrl && (
+              <Video
+                source={{ uri: previewUrl }}
+                style={styles.previewVideo}
+                useNativeControls
+                resizeMode={ResizeMode.CONTAIN}
+                shouldPlay
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* ── Upload Modal ── */}
       <Modal visible={modalVisible} animationType="slide" onRequestClose={() => setModalVisible(false)}>
@@ -473,6 +604,31 @@ const styles = StyleSheet.create({
   profileName:     { fontSize: 18, fontWeight: 'bold', color: COLORS.accent },
   profileUsername: { fontSize: 12, color: '#A5D6A7' },
   logoutBtn:       { fontSize: 13, color: COLORS.lightGray },
+  changePwdLink:   { fontSize: 13, color: COLORS.accent, fontWeight: '600' },
+
+  // Change password modal
+  pwdOverlay: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  pwdSheet: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    padding: 24, paddingBottom: 40,
+  },
+  pwdSheetTitle:  { fontSize: 18, fontWeight: 'bold', color: COLORS.primary, marginBottom: 20 },
+  pwdFieldLabel:  { fontSize: 12, fontWeight: '700', color: COLORS.subText, marginBottom: 6, marginTop: 14 },
+  pwdInput: {
+    borderWidth: 1.5, borderColor: COLORS.lightGray, borderRadius: RADIUS.md,
+    paddingHorizontal: 14, paddingVertical: 11,
+    fontSize: 14, color: COLORS.text, backgroundColor: COLORS.offWhite,
+  },
+  pwdBtnRow:       { flexDirection: 'row', gap: 10, marginTop: 24 },
+  pwdBtn:          { flex: 1, paddingVertical: 13, borderRadius: RADIUS.md, alignItems: 'center' },
+  pwdBtnCancel:    { backgroundColor: COLORS.offWhite, borderWidth: 1.5, borderColor: COLORS.lightGray },
+  pwdBtnCancelText:{ color: COLORS.text, fontWeight: '700', fontSize: 14 },
+  pwdBtnSave:      { backgroundColor: COLORS.primary },
+  pwdBtnSaveText:  { color: COLORS.white, fontWeight: '700', fontSize: 14 },
 
   section:     { marginHorizontal: 16, marginTop: 18 },
   sectionLabel: { fontSize: 12, fontWeight: '800', color: COLORS.primary, letterSpacing: 1.5, marginBottom: 10 },
@@ -573,6 +729,24 @@ const styles = StyleSheet.create({
     paddingVertical: 12, alignItems: 'center',
   },
   homeBtnText:  { fontSize: 15, fontWeight: '700', color: COLORS.primary },
+
+  // Video preview modal
+  previewOverlay: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.92)',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  previewContainer: {
+    width: '95%', backgroundColor: '#000',
+    borderRadius: RADIUS.lg, overflow: 'hidden',
+  },
+  previewHeader: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    padding: 14, backgroundColor: '#111',
+  },
+  previewTitle:    { color: COLORS.white, fontWeight: '700', fontSize: 15 },
+  previewCloseBtn: { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: '#333', borderRadius: 8 },
+  previewCloseText:{ color: COLORS.white, fontSize: 13 },
+  previewVideo:    { width: '100%', height: 300 },
 
   // Modal
   modalRoot:   { flex: 1, backgroundColor: COLORS.offWhite },

@@ -94,6 +94,16 @@ export default function LoginScreen({ navigation }) {
             }
           </TouchableOpacity>
 
+          <TouchableOpacity style={styles.forgotBtn} onPress={() =>
+            Alert.alert(
+              '🔒 Forgot Password?',
+              'Please contact your Darasgah admin to reset your password.\n\n📞 Admin Contact:\n• 7889586702\n• 7006212837',
+              [{ text: 'OK' }]
+            )
+          }>
+            <Text style={styles.forgotBtnText}>Forgot password?</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
             <Text style={styles.backBtnText}>← Back to Home</Text>
           </TouchableOpacity>
@@ -141,8 +151,11 @@ const styles = StyleSheet.create({
   },
   loginBtnText: { fontSize: 16, fontWeight: 'bold', color: COLORS.primary },
 
-  backBtn:     { alignItems: 'center', marginTop: 16 },
+  backBtn:     { alignItems: 'center', marginTop: 10 },
   backBtnText: { fontSize: 14, color: COLORS.primary, fontWeight: '600' },
+
+  forgotBtn:     { alignItems: 'center', marginTop: 14 },
+  forgotBtnText: { fontSize: 13, color: COLORS.subText, textDecorationLine: 'underline' },
 
   hintBox: {
     marginHorizontal: 20, marginTop: 24,
