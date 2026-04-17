@@ -201,11 +201,6 @@ export default function HomeScreen({ navigation }) {
                   : '📤 My Dashboard'}
               </Text>
             </TouchableOpacity>
-
-            {/* ── First-Time Setup Link ── */}
-            <TouchableOpacity style={styles.setupLink} onPress={() => navigation.navigate('Setup')} activeOpacity={0.7}>
-              <Text style={styles.setupLinkText}>⚙️ First-Time Setup (create accounts)</Text>
-            </TouchableOpacity>
           </>
         )}
       </ScrollView>
