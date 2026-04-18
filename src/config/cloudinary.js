@@ -37,6 +37,9 @@ export async function uploadToCloudinary(asset, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
 
+    // 10 minutes — large videos need time to upload + Cloudinary processes server-side
+    xhr.timeout = 10 * 60 * 1000;
+
     xhr.upload.addEventListener('progress', (event) => {
       if (event.lengthComputable && onProgress) {
         const pct = Math.round((event.loaded / event.total) * 100);
@@ -45,18 +48,24 @@ export async function uploadToCloudinary(asset, onProgress) {
     });
 
     xhr.addEventListener('load', () => {
-      if (xhr.status === 200) {
+      try {
         const response = JSON.parse(xhr.responseText);
-        resolve({
-          url:  response.secure_url,
-          type: isVideo ? 'video' : 'image',
-        });
-      } else {
-        reject(new Error(`Upload failed: ${xhr.status}`));
+        if (xhr.status === 200 && response.secure_url) {
+          resolve({
+            url:  response.secure_url,
+            type: isVideo ? 'video' : 'image',
+          });
+        } else {
+          const msg = response?.error?.message || `Status ${xhr.status}`;
+          reject(new Error(`Cloudinary error: ${msg}`));
+        }
+      } catch (e) {
+        reject(new Error(`Invalid response from server (status ${xhr.status})`));
       }
     });
 
-    xhr.addEventListener('error', () => reject(new Error('Network error during upload')));
+    xhr.addEventListener('error',   () => reject(new Error('Network error — check your internet connection.')));
+    xhr.addEventListener('timeout', () => reject(new Error('Upload timed out. The video may be too large or your connection is slow.')));
 
     xhr.open('POST', endpoint);
     xhr.send(formData);

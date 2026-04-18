@@ -7,7 +7,7 @@ import {
 import { Video, ResizeMode } from 'expo-av';
 import {
   collection, query, where, orderBy, getDocs, addDoc,
-  doc, getDoc, serverTimestamp, limit,
+  doc, getDoc, updateDoc, serverTimestamp, limit,
 } from 'firebase/firestore';
 import * as ImagePicker from 'expo-image-picker';
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
@@ -18,7 +18,7 @@ import { COLORS, RADIUS, SHADOW } from '../config/theme';
 
 export default function DarasgahDashboard({ navigation }) {
   const { user, userProfile, logout } = useAuth();
-  const MAX_VIDEO_SIZE_BYTES = 150 * 1024 * 1024;
+  const MAX_VIDEO_SIZE_BYTES = 100 * 1024 * 1024;
 
   const [activeTask,    setActiveTask]    = useState(null);
   const [submission,    setSubmission]    = useState(null);   // latest submission for active task
@@ -137,30 +137,36 @@ export default function DarasgahDashboard({ navigation }) {
   // ── Media Picker ──────────────────────────────────────────────────────────
   const sanitizeVideoAssets = (assets = []) => {
     const valid = [];
-    let rejectedCount = 0;
+    const tooLarge = [];
+    const notVideo = [];
 
     for (const asset of assets) {
       const isVideo = asset?.type === 'video';
       const size = asset?.fileSize;
 
       if (!isVideo) {
-        rejectedCount += 1;
+        notVideo.push(asset);
         continue;
       }
 
       if (typeof size === 'number' && size > MAX_VIDEO_SIZE_BYTES) {
-        rejectedCount += 1;
+        const mb = (size / (1024 * 1024)).toFixed(1);
+        tooLarge.push(mb);
         continue;
       }
 
       valid.push(asset);
     }
 
-    if (rejectedCount > 0) {
+    if (tooLarge.length > 0) {
       Alert.alert(
-        'Some files were skipped',
-        'Only videos up to 150MB are allowed.'
+        '⚠️ File Too Large',
+        `${tooLarge.length} video(s) exceeded the 100MB limit and were removed:\n\n` +
+        tooLarge.map((mb, i) => `• Video ${i + 1}: ${mb} MB`).join('\n') +
+        '\n\nPlease select shorter or lower-quality videos.'
       );
+    } else if (notVideo.length > 0) {
+      Alert.alert('Invalid File', 'Only video files are allowed.');
     }
 
     return valid;
@@ -175,7 +181,7 @@ export default function DarasgahDashboard({ navigation }) {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Videos,
       allowsMultipleSelection: true,
-      quality: 1,
+      quality: 0.5,
       videoMaxDuration: 120,
     });
     if (!result.canceled) {
@@ -194,7 +200,7 @@ export default function DarasgahDashboard({ navigation }) {
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-      quality: 1,
+      quality: 0.5,
       videoMaxDuration: 120,
     });
     if (!result.canceled) {
@@ -210,11 +216,11 @@ export default function DarasgahDashboard({ navigation }) {
   };
 
   // ── Upload to Cloudinary (free, no billing) ───────────────────────────────
-  const uploadFile = async (asset) => {
-    return await uploadToCloudinary(asset, (pct) => setUploadPct(pct));
-  };
 
   // ── Submit Work ───────────────────────────────────────────────────────────
+  const hasOversizedVideo = selectedMedia.some(
+    (asset) => typeof asset?.fileSize === 'number' && asset.fileSize > MAX_VIDEO_SIZE_BYTES
+  );
   const handleSubmit = async () => {
     if (!description.trim()) {
       Alert.alert('Description Required', 'Please add a description for your submission.');
@@ -229,24 +235,33 @@ export default function DarasgahDashboard({ navigation }) {
       (asset) => asset?.type !== 'video' || (typeof asset?.fileSize === 'number' && asset.fileSize > MAX_VIDEO_SIZE_BYTES)
     );
     if (invalidFile) {
-      Alert.alert('Invalid File', 'Only videos up to 150MB are allowed.');
+      Alert.alert('Invalid File', 'Only videos up to 100MB are allowed.');
       return;
     }
 
     setUploading(true);
     try {
-      // Enforce 2-submission limit
-      if (taskSubmissions.length >= 2) {
-        Alert.alert('Limit Reached', 'You have already used both submissions for this task.');
+      // Block if already replaced once
+      if (submission?.hasBeenReplaced) {
+        Alert.alert('Not Allowed', 'You have already replaced your submission once. No further uploads are permitted.');
         setUploading(false);
         return;
       }
 
-      const mediaResults = [];
-      for (const asset of selectedMedia) {
-        const result = await uploadFile(asset);
-        mediaResults.push(result);
-      }
+      // Upload all files in parallel — much faster than sequential
+      const total = selectedMedia.length;
+      const perFilePct = new Array(total).fill(0);
+      const mediaResults = await Promise.all(
+        selectedMedia.map((asset, i) =>
+          uploadToCloudinary(asset, (pct) => {
+            perFilePct[i] = pct;
+            const overall = Math.round(perFilePct.reduce((s, v) => s + v, 0) / total);
+            setUploadPct(Math.min(overall, 100));
+          })
+        )
+      );
+
+      const isReplacement = !!submission;
 
       const submitData = {
         darasgahId:      user.uid,
@@ -259,16 +274,19 @@ export default function DarasgahDashboard({ navigation }) {
         mediaTypes:      mediaResults.map(r => r.type),
         submittedAt:     new Date().toISOString(),
         status:          'submitted',
-        submissionNumber: taskSubmissions.length + 1,
+        hasBeenReplaced: isReplacement,
       };
 
-      await addDoc(collection(db, 'submissions'), submitData);
-      Alert.alert(
-        'Submitted! ✅',
-        taskSubmissions.length === 0
-          ? 'Your work has been submitted. You have 1 submission remaining.'
-          : 'Your second submission is in. No more submissions allowed for this task.'
-      );
+      if (isReplacement) {
+        await updateDoc(doc(db, 'submissions', submission.id), submitData);
+        Alert.alert(
+          'Submission Replaced ⚠️',
+          'Your previous submission has been overwritten. You cannot reupload again — this is your final submission.'
+        );
+      } else {
+        await addDoc(collection(db, 'submissions'), submitData);
+        Alert.alert('Submitted! ✅', 'Your work has been submitted successfully.');
+      }
 
       setModalVisible(false);
       setDescription('');
@@ -404,38 +422,23 @@ export default function DarasgahDashboard({ navigation }) {
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>📤 SUBMISSIONS</Text>
 
-            {/* Attempt tracker */}
-            <View style={styles.attemptTracker}>
-              {[1, 2].map((n) => {
-                const sub = taskSubmissions[n - 1];
-                return (
-                  <View key={n} style={[styles.attemptSlot, sub && styles.attemptSlotDone]}>
-                    <Text style={[styles.attemptNum, sub && styles.attemptNumDone]}>
-                      {sub ? '✓' : n}
-                    </Text>
-                    <Text style={[styles.attemptLabel, sub && styles.attemptLabelDone]}>
-                      {sub ? `Submitted\n${formatDate(sub.submittedAt)}` : `Attempt ${n}\nNot submitted`}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-
-            {/* Submitted cards */}
-            {taskSubmissions.map((sub, idx) => (
-              <View key={sub.id} style={styles.submittedCard}>
+            {/* Current submission card */}
+            {submission ? (
+              <View style={styles.submittedCard}>
                 <View style={styles.submittedCardHeader}>
                   <View style={styles.submittedBadgeBox}>
-                    <Text style={styles.submittedBadgeText}>Attempt {sub.submissionNumber || idx + 1}</Text>
+                    <Text style={styles.submittedBadgeText}>
+                      {submission.hasBeenReplaced ? 'Final Submission' : 'Submitted'}
+                    </Text>
                   </View>
-                  <Text style={styles.submittedDate}>{formatDate(sub.submittedAt)}</Text>
+                  <Text style={styles.submittedDate}>{formatDate(submission.submittedAt)}</Text>
                 </View>
-                <Text style={styles.submittedDesc}>{sub.description}</Text>
-                {sub.mediaUrls && sub.mediaUrls.length > 0 && (
+                <Text style={styles.submittedDesc}>{submission.description}</Text>
+                {submission.mediaUrls && submission.mediaUrls.length > 0 && (
                   <>
-                    <Text style={styles.mediaCount}>📎 {sub.mediaUrls.length} file(s) — tap to preview</Text>
+                    <Text style={styles.mediaCount}>📎 {submission.mediaUrls.length} file(s) — tap to preview</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                      {sub.mediaUrls.map((url, i) => (
+                      {submission.mediaUrls.map((url, i) => (
                         <TouchableOpacity key={i} style={styles.thumbContainer} onPress={() => setPreviewUrl(url)} activeOpacity={0.8}>
                           <View style={[styles.thumb, styles.videoThumb]}>
                             <Text style={styles.videoIcon}>▶️</Text>
@@ -447,10 +450,10 @@ export default function DarasgahDashboard({ navigation }) {
                   </>
                 )}
               </View>
-            ))}
+            ) : null}
 
-            {/* Upload button or locked state */}
-            {taskSubmissions.length < 2 ? (
+            {/* Upload / Replace / Locked */}
+            {!submission ? (
               <TouchableOpacity
                 style={styles.uploadBtn}
                 onPress={() => { setDescription(''); setSelectedMedia([]); setModalVisible(true); }}
@@ -459,19 +462,27 @@ export default function DarasgahDashboard({ navigation }) {
                 <Text style={styles.uploadBtnIcon}>📤</Text>
                 <View>
                   <Text style={styles.uploadBtnTitle}>Upload Work</Text>
-                  <Text style={styles.uploadBtnSub}>
-                    {taskSubmissions.length === 0
-                      ? '2 submissions allowed for this task'
-                      : '1 submission remaining — use it wisely'}
-                  </Text>
+                  <Text style={styles.uploadBtnSub}>Submit your work for this task</Text>
                 </View>
               </TouchableOpacity>
-            ) : (
+            ) : submission.hasBeenReplaced ? (
               <View style={styles.limitCard}>
                 <Text style={styles.limitIcon}>🔒</Text>
-                <Text style={styles.limitText}>All submissions used</Text>
-                <Text style={styles.limitSub}>You have submitted work for this task twice. The admin will review your submissions.</Text>
+                <Text style={styles.limitText}>Submissions Closed</Text>
+                <Text style={styles.limitSub}>You have already replaced your submission. You cannot reupload again. The admin will review your work.</Text>
               </View>
+            ) : (
+              <TouchableOpacity
+                style={[styles.uploadBtn, { backgroundColor: '#fff3cd', borderColor: '#ffc107', borderWidth: 1 }]}
+                onPress={() => { setDescription(''); setSelectedMedia([]); setModalVisible(true); }}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.uploadBtnIcon}>⚠️</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.uploadBtnTitle, { color: '#856404' }]}>Replace Submission</Text>
+                  <Text style={[styles.uploadBtnSub, { color: '#856404', flexWrap: 'wrap' }]}>This will overwrite your current upload. You won't be able to reupload after this.</Text>
+                </View>
+              </TouchableOpacity>
             )}
           </View>
         )}
@@ -541,7 +552,7 @@ export default function DarasgahDashboard({ navigation }) {
               onChangeText={setDescription}
             />
 
-            <Text style={styles.modalLabel}>Video Files * (Videos only, max 150MB each)</Text>
+            <Text style={styles.modalLabel}>Video Files * (Videos only, max 100MB each)</Text>
 
             <View style={styles.mediaPickerRow}>
               <TouchableOpacity style={styles.pickBtn} onPress={pickMedia}>
@@ -571,18 +582,22 @@ export default function DarasgahDashboard({ navigation }) {
             {uploading && (
               <View style={styles.progressBox}>
                 <ActivityIndicator color={COLORS.primary} />
-                <Text style={styles.progressText}>Uploading... {uploadPct}%</Text>
+                <Text style={styles.progressText}>
+                  {uploadPct < 100
+                    ? `Uploading... ${uploadPct}%`
+                    : 'Processing on server, please wait…'}
+                </Text>
               </View>
             )}
 
             <TouchableOpacity
-              style={[styles.submitBtn, uploading && { opacity: 0.6 }]}
+              style={[styles.submitBtn, (uploading || hasOversizedVideo) && { opacity: 0.4 }]}
               onPress={handleSubmit}
-              disabled={uploading}
+              disabled={uploading || hasOversizedVideo}
               activeOpacity={0.85}
             >
               <Text style={styles.submitBtnText}>
-                {uploading ? 'Uploading...' : '✅ Submit Work'}
+                {uploading ? 'Uploading...' : hasOversizedVideo ? '⚠️ Video Too Large' : '✅ Submit Work'}
               </Text>
             </TouchableOpacity>
           </ScrollView>
